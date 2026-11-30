@@ -222,14 +222,14 @@ saveRDS(data_final, file.path(data_folder, "Secondary Care", "hospital_admission
 dep_lookup <- readRDS("/PHI_conf/ScotPHO/Profiles/Data/Lookups/Geography/deprivation_geography.rds") |> 
   rename(datazone2011 = datazone) |> 
   select(datazone2011, year, sc_quin) |> 
-  filter(year == 2022)
+  filter(year == 2023)
 
 # population file to get population in each datazone. Chaning format to allow merging
-dz11_pop <- readRDS("/conf/linkage/output/lookups/Unicode/Populations/Estimates/DataZone2011_pop_est_2011_2022.rds") |> 
+dz11_pop <- readRDS("/conf/linkage/output/lookups/Unicode/Populations/Estimates/DataZone2011_pop_est_2011_2024.rds") |> 
   janitor::clean_names() |> 
   rename(age90 = age90plus) |> 
   select(year, datazone2011, sex, age65:age90) |>  # selecting only over 65
-  filter(year == 2022) |> 
+  filter(year == 2023) |> 
   gather(age, pop, -c(year, datazone2011, sex)) |> # from wide to long format
   mutate(age = as.numeric(gsub("age", "", age))) # remove "age" from age variable values and make numeric
 
@@ -251,8 +251,7 @@ copd_dep <- data_copd |>
   create_agegroups() |>  #creating 5 year age band groups
   mutate(sex = as.numeric(sex)) |> 
   select(year, age_grp, sex, pc7) |> 
-  filter(year == 2023) |> # only data for latest year available 
-  mutate(year = 2022)
+  filter(year == 2023) # only data for latest year available 
 
 # Joining with postcode lookup to bring dz2011 info 
 copd_dep_join <- left_join(copd_dep, postcode_lookup, "pc7") |> 
