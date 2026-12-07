@@ -8,6 +8,8 @@ library(dplyr)
 library(readr) 
 library(odbc) 
 library(plotly)
+library(janitor) 
+library(stringr)
 
 ###############################################.
 ## Functions ----

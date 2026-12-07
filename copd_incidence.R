@@ -1,10 +1,18 @@
 # Code used to update the COPD pages of the ScotPHO website
 
+#Sections
+#1 Mortality
+#2 Secondary Care
+#3 Deprivation
+#4 Primary Care
+#5 International Comparisons
+
 ###############################################.
 # Functions/packages/filepaths ----
 ###############################################.
 # load packages and functions required to run all commands
 source("1.analysis_functions.R")
+
 
 # file path for saved files
 data_folder <- "/PHI_conf/ScotPHO/Website/Charts/Health Conditions/COPD/"
@@ -13,7 +21,7 @@ data_folder <- "/PHI_conf/ScotPHO/Website/Charts/Health Conditions/COPD/"
 channel <- suppressWarnings(dbConnect(odbc(),  dsn="SMRA",
                                       uid=.rs.askForPassword("SMRA Username:"), 
                                       pwd=.rs.askForPassword("SMRA Password:")))
-                                      
+
 ###############################################.
 # Part 1 - deaths file - data from SMRA ----
 ###############################################.
@@ -303,6 +311,31 @@ copd_dep_chart2 <- copd_dep_chart |>
   rename(class1 = sc_quin, measure = rate, class2 = age_sex)
 
 write_csv(copd_dep_chart2, paste0(data_folder, "copd_deprivation_chart2.csv"))
+
+###############################################.
+# Part 4 - Process Primary Care Data ----
+###############################################.
+#Sourcing the data
+#Data can be downloaded from the PHS Disease Prevalence Dashboard
+#https://scotland.shinyapps.io/phs-diseaseprevalence-2026-dashboard/
+#Navigate to data download, then select COPD. Then download the data file
+#and save in the COPD network folder \\Isdsf00d03\ScotPHO\Website\Charts\Health Conditions\COPD\Primary Care
+#Potential to add SIMD breakdowns for primary care at some point
+
+#Read in the data
+pc_data <- read.csv("/PHI_conf/ScotPHO/Website/Charts/Health Conditions/COPD/Primary Care/DPChronic Obstructive Pulmonary Disease (COPD).csv") |> 
+  clean_names() |> 
+  rename(numerator = count_chronic_obstructive_pulmonary_disease_copd, #changing long 
+         rate = rate_chronic_obstructive_pulmonary_disease_copd)
+  
+pc_data <- pc_data |> 
+  select(year, age, sex, numerator, rate) |> #select needed columns
+  mutate(sex = case_when(sex == "F" ~ "Female",
+                         sex == "M" ~ "Male",
+                         TRUE ~ "All"))
+
+saveRDS(pc_data, "/PHI_conf/ScotPHO/Website/Charts/Health Conditions/COPD/Primary Care/primary_care.rds")
+
 
 #End
 
