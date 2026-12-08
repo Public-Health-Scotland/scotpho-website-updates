@@ -326,15 +326,24 @@ write_csv(copd_dep_chart2, paste0(data_folder, "copd_deprivation_chart2.csv"))
 pc_data <- read.csv("/PHI_conf/ScotPHO/Website/Charts/Health Conditions/COPD/Primary Care/DPChronic Obstructive Pulmonary Disease (COPD).csv") |> 
   clean_names() |> 
   rename(numerator = count_chronic_obstructive_pulmonary_disease_copd, #changing long 
-         rate = rate_chronic_obstructive_pulmonary_disease_copd)
+         rate = rate_chronic_obstructive_pulmonary_disease_copd,
+         age_grp = age)
   
 pc_data <- pc_data |> 
-  select(year, age, sex, numerator, rate) |> #select needed columns
+  select(year, age_grp, sex, numerator, rate) |> #select needed columns
   mutate(sex = case_when(sex == "F" ~ "Female",
                          sex == "M" ~ "Male",
-                         TRUE ~ "All"))
+                         TRUE ~ "All sexes"), 
+         #age_grp = substr(age_grp, start = 2, stop = nchar(age_grp)),
+         age_grp = case_when(age_grp == "All" ~ "All ages",
+                             age_grp == "85plus" ~ "85+",
+                             TRUE ~ age_grp)) 
+
+pc_data <- pc_data |> 
+  tidyr::pivot_longer(cols = c("numerator", "rate"), names_to = "measure", values_to = "value")
 
 saveRDS(pc_data, "/PHI_conf/ScotPHO/Website/Charts/Health Conditions/COPD/Primary Care/primary_care.rds")
+
 
 
 #End
