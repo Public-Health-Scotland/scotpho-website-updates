@@ -1,10 +1,18 @@
 # Code used to update the COPD pages of the ScotPHO website
 
+#Sections
+#1 Mortality
+#2 Secondary Care
+#3 Deprivation
+#4 Primary Care
+#5 International Comparisons
+
 ###############################################.
 # Functions/packages/filepaths ----
 ###############################################.
 # load packages and functions required to run all commands
 source("1.analysis_functions.R")
+
 
 # file path for saved files
 data_folder <- "/PHI_conf/ScotPHO/Website/Charts/Health Conditions/COPD/"
@@ -13,13 +21,13 @@ data_folder <- "/PHI_conf/ScotPHO/Website/Charts/Health Conditions/COPD/"
 channel <- suppressWarnings(dbConnect(odbc(),  dsn="SMRA",
                                       uid=.rs.askForPassword("SMRA Username:"), 
                                       pwd=.rs.askForPassword("SMRA Password:")))
-                                      
+
 ###############################################.
 # Part 1 - deaths file - data from SMRA ----
 ###############################################.
 # SQL query for copd deaths: Scottish residents with a main cause of death of copd
 # extracting by date of registration and getting calendar and financial year
-# excluding unvalid sex cases as this is required by standardisation
+# excluding invalid sex cases as this is required by standardisation
 copd_deaths <- as_tibble(dbGetQuery(channel, statement=
   "SELECT LINK_NO linkno, YEAR_OF_REGISTRATION cal_year, 
         UNDERLYING_CAUSE_OF_DEATH cod, AGE, SEX, DATE_OF_registration doadm,
@@ -28,7 +36,7 @@ copd_deaths <- as_tibble(dbGetQuery(channel, statement=
             THEN extract(year from date_of_registration)
             ELSE extract(year from date_of_registration) -1 END as year
    FROM ANALYSIS.GRO_DEATHS_C
-   WHERE date_of_registration between '1 January 2002' and '31 December 2024'
+   WHERE date_of_registration between '1 January 2002' and '31 December 2025'
         AND country_of_residence ='XS'
         AND sex <> 9
         AND regexp_like(UNDERLYING_CAUSE_OF_DEATH, '^J4[0-4]')")) |> 
@@ -36,7 +44,7 @@ copd_deaths <- as_tibble(dbGetQuery(channel, statement=
   create_agegroups() # recode age groups for standardisation
 
 # bring populations file 
-scottish_population <- readRDS('/conf/linkage/output/lookups/Unicode/Populations/Estimates/HB2019_pop_est_1981_2024.rds') %>%
+scottish_population <- readRDS('/conf/linkage/output/lookups/Unicode/Populations/Estimates/HB2019_pop_est_1981_2025.rds') %>%
   janitor::clean_names() |>   # variables to lower case
   subset(year > 2001) 
  
@@ -65,6 +73,13 @@ copd_deaths_scotland <- copd_deaths_scotland |>
 copd_deaths_chart <- create_chart_data(dataset = copd_deaths_scotland, epop_total = 100000, 
                                        filename = "copd_deaths_scotland", year_type = "calendar")
 
+#Appending historic data from 1996 - 2001 that's not available thru SMR
+historic <- read.csv(file.path(data_folder, "copd_deaths_96-01_historic.csv"))
+
+copd_deaths_chart <- rbind(historic, copd_deaths_chart) |> 
+  mutate(rate = round(rate, digits = 1))
+write.csv(copd_deaths_chart, file.path(data_folder, "copd_deaths_scotland.csv"), row.names = F)
+
 ###############################################.
 # Part 2 - Extract data from SMRA on COPD admissions ----
 ###############################################.
@@ -77,7 +92,7 @@ query_sql <- function(table) {
                 THEN extract(year from admission_date)
                 ELSE extract(year from admission_date) -1 END) as year
          FROM ", table,
-         " WHERE admission_date between '1 April 1991' and '31 March 2025' 
+         " WHERE admission_date between '1 April 1991' and '31 March 2026' 
               AND sex in ('1','2')
               AND (substr(main_condition,0,3) = any('J40','J41', 'J42', 'J43', 'J44', '490', '491', '492', '496') 
                 OR substr(main_condition,0,4) = any('-490', '-491', '-492', '-496'))
@@ -90,7 +105,7 @@ data_copd <- rbind(as_tibble(dbGetQuery(channel, statement= query_sql("ANALYSIS.
   janitor::clean_names() # variables to lower case
 
 # Bringing datazone info to exclude non-Scottish.
-postcode_lookup <- readRDS('/conf/linkage/output/lookups/Unicode/Geography/Scottish Postcode Directory/Scottish_Postcode_Directory_2025_1.rds') |>  
+postcode_lookup <- readRDS('/conf/linkage/output/lookups/Unicode/Geography/Scottish Postcode Directory/Scottish_Postcode_Directory_2026_2.rds') |>  
   janitor::clean_names() |>    #variables to lower case
   select(pc7, datazone2011)
 
@@ -137,27 +152,68 @@ deaths_admissions_scotland <- deaths_admissions_scotland |>
 data_agegroups <- deaths_admissions_scotland |>
  # mutate(sex = as.numeric(sex)) |>
   group_by(year, age_grp2, sex) |>
-  select(-age_grp) |>
   summarise(across(where(is.numeric), ~sum(.x, na.rm = TRUE))) |>
-  rename(age_grp = age_grp2) |>
   ungroup()
 
-
 # Creating datasets for each age group as calculations need to be per age group (different total EPOPs)
-data_undersixtyfive <- data_agegroups |>  filter(age_grp == 1) # under 65
-data_sixtyfive_eightyfour <- data_agegroups |>  filter(age_grp == 2) # 65-84
-data_eightyfiveplus <- data_agegroups |>  filter(age_grp == 3) # 85+
+#Calculating rates for each age group and sex 
+data_final <- rbind(
+  # For <65 group
+  data_agegroups |> #males and females
+    filter(age_grp2 == 1) |>
+    create_rates(cats = c("age_grp2"), epop_total = 80500, sex = TRUE),
+  
+  data_agegroups |> #all sexes
+    filter(age_grp2 == 1) |>
+    create_rates(cats = c("age_grp2"), epop_total = 161000, sex = FALSE) |> 
+    mutate(sex = "Total"),
+  
+  # For 65-84 group
+  data_agegroups |>
+    filter(age_grp2 == 2) |>
+    create_rates(cats = c("age_grp2"), epop_total = 17000, sex = TRUE),
+  
+  data_agegroups |>
+    filter(age_grp2 == 2) |>
+    create_rates(cats = c("age_grp2"), epop_total = 34000, sex = FALSE) |> 
+    mutate(sex = "Total"),
+  
+  # For 85+ group
+  data_agegroups |>
+    filter(age_grp2 == 3) |>
+    create_rates(cats = c("age_grp2"), epop_total = 2500, sex = TRUE),
+  
+  data_agegroups |>
+    filter(age_grp2 == 3) |>
+    create_rates(cats = c("age_grp2"), epop_total = 5000, sex = FALSE) |> 
+    mutate(sex = "Total"),
+  
+  # All ages by sex
+  data_agegroups |>
+    create_rates(epop_total = 100000, sex = TRUE) |> 
+    mutate(age_grp2 = "Total"),
+  
+  data_agegroups |>
+    create_rates(epop_total = 200000, sex = FALSE) |> 
+    mutate(age_grp2 = "Total",
+           sex = "Total"))
 
-# run the create rates function for each cut
-# export in format for website chart update (year, sex, rate in csv file) and save
+#Creating final data file for shiny app
 
-all_copd_chart <- create_chart_data(dataset = deaths_admissions_scotland, epop_total = 100000, filename = "all_copd_scotland_chart")
+data_final <- data_final |> 
+  mutate(sex = case_when(sex == 1 ~ "Male",
+                         sex == 2 ~ "Female",
+                         TRUE ~ sex),
+         age_grp2 = case_when(age_grp2 == 1 ~ "<65",
+                              age_grp2 == 2 ~ "65-84",
+                              age_grp2 == 3 ~ "85+",
+                              TRUE ~ "Total")) |> 
+  tidyr::pivot_longer(cols = c(numerator, rate), names_to = "measure", values_to = "value") |> 
+  mutate(measure = case_when(measure == "rate" ~ "Rate",
+                             measure == "numerator" ~ "Count")) |> 
+  rename(age_grp = age_grp2)
 
-undersixtyfive_copd_chart <- create_chart_data(dataset = data_undersixtyfive, epop_total = 80500, filename = "copd_undersixtyfive_chart")
-
-sixtyfive_eightyfour_copd_chart <- create_chart_data(dataset = data_sixtyfive_eightyfour, epop_total = 17000, filename = "copd_sixtyfive_eightyfour_chart")
-
-eightyfiveplus_copd_chart <- create_chart_data(dataset = data_eightyfiveplus, epop_total = 2500, filename = "copd_eightyfiveplus_chart")
+saveRDS(data_final, file.path(data_folder, "Secondary Care", "hospital_admissions_data.rds"))
 
 ###############################################.
 # Part 3 - DEPRIVATION ----
@@ -174,14 +230,14 @@ eightyfiveplus_copd_chart <- create_chart_data(dataset = data_eightyfiveplus, ep
 dep_lookup <- readRDS("/PHI_conf/ScotPHO/Profiles/Data/Lookups/Geography/deprivation_geography.rds") |> 
   rename(datazone2011 = datazone) |> 
   select(datazone2011, year, sc_quin) |> 
-  filter(year == 2022)
+  filter(year == 2023)
 
 # population file to get population in each datazone. Chaning format to allow merging
-dz11_pop <- readRDS("/conf/linkage/output/lookups/Unicode/Populations/Estimates/DataZone2011_pop_est_2011_2022.rds") |> 
+dz11_pop <- readRDS("/conf/linkage/output/lookups/Unicode/Populations/Estimates/DataZone2011_pop_est_2011_2024.rds") |> 
   janitor::clean_names() |> 
   rename(age90 = age90plus) |> 
   select(year, datazone2011, sex, age65:age90) |>  # selecting only over 65
-  filter(year == 2022) |> 
+  filter(year == 2023) |> 
   gather(age, pop, -c(year, datazone2011, sex)) |> # from wide to long format
   mutate(age = as.numeric(gsub("age", "", age))) # remove "age" from age variable values and make numeric
 
@@ -203,8 +259,7 @@ copd_dep <- data_copd |>
   create_agegroups() |>  #creating 5 year age band groups
   mutate(sex = as.numeric(sex)) |> 
   select(year, age_grp, sex, pc7) |> 
-  filter(year == 2023) |> # only data for latest year available 
-  mutate(year = 2022)
+  filter(year == 2023) # only data for latest year available 
 
 # Joining with postcode lookup to bring dz2011 info 
 copd_dep_join <- left_join(copd_dep, postcode_lookup, "pc7") |> 
@@ -256,6 +311,40 @@ copd_dep_chart2 <- copd_dep_chart |>
   rename(class1 = sc_quin, measure = rate, class2 = age_sex)
 
 write_csv(copd_dep_chart2, paste0(data_folder, "copd_deprivation_chart2.csv"))
+
+###############################################.
+# Part 4 - Process Primary Care Data ----
+###############################################.
+#Sourcing the data
+#Data can be downloaded from the PHS Disease Prevalence Dashboard
+#https://scotland.shinyapps.io/phs-diseaseprevalence-2026-dashboard/
+#Navigate to data download, then select COPD. Then download the data file
+#and save in the COPD network folder \\Isdsf00d03\ScotPHO\Website\Charts\Health Conditions\COPD\Primary Care
+#Potential to add SIMD breakdowns for primary care at some point
+
+#Read in the data
+pc_data <- read.csv("/PHI_conf/ScotPHO/Website/Charts/Health Conditions/COPD/Primary Care/DPChronic Obstructive Pulmonary Disease (COPD).csv") |> 
+  clean_names() |> 
+  rename(numerator = count_chronic_obstructive_pulmonary_disease_copd, #changing long 
+         rate = rate_chronic_obstructive_pulmonary_disease_copd,
+         age_grp = age)
+  
+pc_data <- pc_data |> 
+  select(year, age_grp, sex, numerator, rate) |> #select needed columns
+  mutate(sex = case_when(sex == "F" ~ "Female",
+                         sex == "M" ~ "Male",
+                         TRUE ~ "All sexes"), 
+         #age_grp = substr(age_grp, start = 2, stop = nchar(age_grp)),
+         age_grp = case_when(age_grp == "All" ~ "All ages",
+                             age_grp == "85plus" ~ "85+",
+                             TRUE ~ age_grp)) 
+
+pc_data <- pc_data |> 
+  tidyr::pivot_longer(cols = c("numerator", "rate"), names_to = "measure", values_to = "value")
+
+saveRDS(pc_data, "/PHI_conf/ScotPHO/Website/Charts/Health Conditions/COPD/Primary Care/primary_care.rds")
+
+
 
 #End
 
